@@ -26,7 +26,7 @@ let S={
   acts:{},        // {centerId:{acc,resp,fecha}}
   incidents:[],   // filas ERROR / CENTRO_DESCONOCIDO registradas
   snapshots:[],   // {id, year, per, mfg, sourceBrand, centerId, doc, units, amount, origin}
-  masterRecords:[]// registros completos del maestro pivoteado
+  masterRecords:[],// registros completos del maestro pivoteado
   sel:null,
   pre:null,
   dbg:false,
