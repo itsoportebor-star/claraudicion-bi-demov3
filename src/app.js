@@ -630,9 +630,9 @@ function normDate(s){
     if(dt.getFullYear()===y&&dt.getMonth()===mo-1&&dt.getDate()===d)return v;
     return null;
   }
-  m=v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4}|\d{2})$/);
   if(m){
-    const[y,mo,d]=[+m[3],+m[2],+m[1]],dt=new Date(y,mo-1,d);
+    const[y,mo,d]=[m[3].length===2?2000+ +m[3]:+m[3],+m[2],+m[1]],dt=new Date(y,mo-1,d);
     if(dt.getFullYear()===y&&dt.getMonth()===mo-1&&dt.getDate()===d)
       return`${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
   }
@@ -641,7 +641,12 @@ function normDate(s){
 
 function parseNum(v){
   if(v==null||String(v).trim()==='')return NaN;
-  const s=String(v).trim().replace(/\s/g,'').replace(',','.');
+  if(typeof v==='number')return isFinite(v)?v:NaN;
+  let s=String(v).replace(/[\s€]/g,'');
+  const com=s.lastIndexOf(','),dot=s.lastIndexOf('.');
+  if(com>-1&&dot>-1)s=com>dot?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');
+  else if(/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');
+  else s=s.replace(',','.');
   const n=Number(s);
   return isFinite(n)?n:NaN;
 }
@@ -873,12 +878,12 @@ function parseMasterPivotedRows(rows, meta={}){
     return clean || `col_${j}`;
   });
   const brandSpecs = [
-    {brand:'Oticon',    mfg:'Oticon',            y24:'oticon_2024',   y25:'oticon_2025',   y26:'oticon_2026',   net26:'oticon_neto_2026_eur',   codeKey:'cod_oticon'},
-    {brand:'Bernafon',  mfg:'Otros fabricantes', y24:'bernafon_2024', y25:'bernafon_2025', y26:'bernafon_2026', net26:'bernafon_neto_2026_eur', codeKey:'cod_bernafon'},
-    {brand:'Phonak',    mfg:'Phonak',            y24:'phonak_2024',   y25:'phonak_2025',   y26:'phonak_2026',   net26:'phonak_neto_2026_eur',   codeKey:'cod_facturacion_sonova'},
-    {brand:'Unitron',   mfg:'Unitron',           y24:'unitron_2024',  y25:'unitron_2025',  y26:'unitron_2026',  net26:'unitron_neto_2026_eur',  codeKey:'cod_envio_sonova'},
-    {brand:'Signia',    mfg:'Otros fabricantes', y24:null,            y25:null,            y26:'signia_2026',   net26:'signia_neto_2026_eur',   codeKey:'cod_signia'},
-    {brand:'GN',        mfg:'Otros fabricantes', y24:'gn_2024',       y25:'gn_2025',       y26:'gn_2026',       net26:'gn_neto_2026_eur',       codeKey:'cod_gn'}
+    {brand:'Oticon',    mfg:'Oticon',            y24:'oticon_2024',   y25:'oticon_2025',   y26:'oticon_2026',   net26:'oticon_neto_2026',   codeKey:'cod_oticon'},
+    {brand:'Bernafon',  mfg:'Otros fabricantes', y24:'bernafon_2024', y25:'bernafon_2025', y26:'bernafon_2026', net26:'bernafon_neto_2026', codeKey:'cod_bernafon'},
+    {brand:'Phonak',    mfg:'Phonak',            y24:'phonak_2024',   y25:'phonak_2025',   y26:'phonak_2026',   net26:'phonak_neto_2026',   codeKey:'cod_facturacion_sonova'},
+    {brand:'Unitron',   mfg:'Unitron',           y24:'unitron_2024',  y25:'unitron_2025',  y26:'unitron_2026',  net26:'unitron_neto_2026',  codeKey:'cod_envio_sonova'},
+    {brand:'Signia',    mfg:'Otros fabricantes', y24:null,            y25:null,            y26:'signia_2026',   net26:'signia_neto_2026',   codeKey:'cod_signia'},
+    {brand:'GN',        mfg:'Otros fabricantes', y24:'gn_2024',       y25:'gn_2025',       y26:'gn_2026',       net26:'gn_neto_2026',       codeKey:'cod_gn'}
   ];
 
   const preview = [];
@@ -900,7 +905,7 @@ function parseMasterPivotedRows(rows, meta={}){
     const resp = String(pickField(o,['gerente','audiologo_persona_de_contacto'])||'').trim();
     const dem = parseNum(pickField(o,['volumen_ventas_en_unidades_estimado','volumen_objetivo']));
     const total26 = parseNum(pickField(o,['total_uds_2026']));
-    const net26 = parseNum(pickField(o,['total_neto_2026_eur','total_neto_2026']));
+    const net26 = parseNum(pickField(o,['total_neto_2026','total_neto_2026']));
 
     const codes = {
       socio: socioRaw,
@@ -962,6 +967,18 @@ function parseMasterPivotedRows(rows, meta={}){
   return preview;
 }
 
+// +12 h evita que una fecha de Excel salte al día anterior
+function isoDay(v){
+  const d=new Date(v.getTime()+432e5);
+  return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+
+// CSV/JSON: UTF-8 y, si falla, la codificación de Excel en Windows
+function decodeText(buf){
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}
+  catch(e){return new TextDecoder('windows-1252').decode(buf)}
+}
+
 function parseUploadedWorkbookOrText(file, arrayOrText){
   const name = file.name || '';
   if(/\.xlsx?$/i.test(name)){
@@ -970,7 +987,7 @@ function parseUploadedWorkbookOrText(file, arrayOrText){
     let combined = [];
     wb.SheetNames.forEach(sheetName=>{
       const ws = wb.Sheets[sheetName];
-      const rows = XLSX.utils.sheet_to_json(ws, {header:1, raw:false, dateNF:'yyyy-mm-dd', defval:''});
+      const rows = XLSX.utils.sheet_to_json(ws, {header:1, raw:true, defval:''}).map(r=>r.map(v=>v instanceof Date?isoDay(v):v));
       if(rows && rows.length){
         if(isMasterPivotedSheet(rows)){
           combined = combined.concat(parseMasterPivotedRows(rows, {fileName:name, sheetName}));
@@ -1146,7 +1163,7 @@ const A={
     S={sec:S.sec,f:{...DEF_F},cfg:{...DEF_CFG},centers:[],txs:[],campaigns:[],trainings:[],directCosts:[],acts:{},incidents:[],snapshots:[],masterRecords:[],sel:null,pre:null,dbg:S.dbg,q:''};
     toast('Todos los datos han sido eliminados');
   },
-  tpl(){dlf('plantilla_claraudicion.csv',TEMPLATE_CSV,'text/csv;charset=utf-8')},
+  tpl(){dlf('plantilla_claraudicion.csv','\ufeff'+TEMPLATE_CSV,'text/csv;charset=utf-8')},
   disc(){S.pre=null},
   conf(){
     if(!S.pre)return;
@@ -1170,7 +1187,12 @@ const A={
         S.masterRecords=S.masterRecords.filter(m=>m.centerId!==c.id);
         S.masterRecords.push(mr);
         S.snapshots=S.snapshots.filter(s=>!(s.centerId===c.id && s.origin==='MASTER_SNAPSHOT'));
+        // Cifras anuales: se cargan como un movimiento a 31/12 de cada año
+        S.txs=S.txs.filter(t=>!(t.centerId===c.id && t.origin==='MASTER_SNAPSHOT'));
         mr.unpivoted.forEach((u,i)=>{
+          S.txs.push({id:'tx-m-'+c.id+'-'+u.year+'-'+i, date:u.year+'-12-31', per:u.per, mfg:u.mfg,
+            doc:'ANUAL '+u.year+' '+u.brand, centerId:c.id, ref:u.brand, cat:'AUDIFONO',
+            units:u.units, amount:u.amount, origin:'MASTER_SNAPSHOT'});
           S.snapshots.push({
             id:'snap-'+c.id+'-'+u.year+'-'+u.brand+'-'+i,
             year:u.year, per:u.per, mfg:u.mfg, sourceBrand:u.brand,
@@ -1297,11 +1319,11 @@ document.addEventListener('change',e=>{
     const f=t.files[0],rd=new FileReader();
     rd.onload=()=>{
       try{
-        S.pre=parseUploadedWorkbookOrText(f, rd.result);
+        S.pre=parseUploadedWorkbookOrText(f, /\.xlsx?$/i.test(f.name)?rd.result:decodeText(rd.result));
       }catch(x){console.error(x);toast('No se pudo leer el fichero (revise el formato)')}
       render();
     };
-    /\.xlsx?$/i.test(f.name)?rd.readAsArrayBuffer(f):rd.readAsText(f);
+    rd.readAsArrayBuffer(f);
     return;
   }else return;
   render();
